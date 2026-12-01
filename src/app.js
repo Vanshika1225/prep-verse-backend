@@ -12,6 +12,7 @@ import userRoutes from "./modules/users/users.route.js";
 import jobRoutes from "./modules/jobOpenings/jobOpenings.route.js";
 import jobTrackerRoutes from "./modules/jobTracker/jobTracker.route.js";
 import dashboardRoutes from "./modules/dashboard/dashboard.route.js";
+import notesDocsRoutes from "./modules/notes&docs/notes&docs.route.js";
 import errorHandler from "./middleware/error.middleware.js";
 import morgan from "morgan";
 import logger from "./utils/logger.js";
@@ -45,6 +46,8 @@ app.use(
 
 app.use(errorHandler);
 
+app.use("/static/resources", express.static("src/modules/notes&docs/resources"));
+
 // authentication
 app.use("/api/auth", authRoutes);
 
@@ -73,5 +76,8 @@ app.use("/api/job-tracker", jobTrackerRoutes);
 
 // Dashboard
 app.use("/api/dashboard", dashboardRoutes);
+
+// Notes & Docs
+app.use("/api/notes-docs", notesDocsRoutes);
 
 export default app;
