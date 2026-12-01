@@ -12,4 +12,7 @@ export const AUTH_MESSAGES = {
   INTERNAL_SERVER_ERROR_MESSAGE: "Internal Server Error",
   REQUIRED_VALID_ROADMAP_ID: "Valid roadmap ID is required.",
   ROADMAP_NOT_FOUND: "Roadmap not found.",
+  ITEM_NOT_FOUND: "Item not found.",
+  FOLDER_NOT_FOUND: "Folder not found.",
+  ITEM_NOT_FOUND_IN_TRASH: "Item not found in Trash.",
 };

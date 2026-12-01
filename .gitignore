@@ -40,3 +40,5 @@ convertProblem.js
 allProblems.seed.js
 pattern.seed.js
 patternJson.json
+uploads/
+src/modules/notes&docs/resources/seedResources.js
