@@ -43,10 +43,13 @@ export const signup = async (req, res) => {
 
 export const refreshAccessToken = async (req, res) => {
   try {
-    const { accessToken, refreshToken } = await refreshAccessTokenService(
+    const { accessToken, refreshToken, rememberMe } = await refreshAccessTokenService(
       req.cookies?.refreshToken,
     );
-    res.cookie("refreshToken", refreshToken, REFRESH_COOKIE_OPTIONS);
+    res.cookie("refreshToken", refreshToken, {
+      ...REFRESH_COOKIE_OPTIONS,
+      maxAge: rememberMe ? 30 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000,
+    });
     return res.status(httpStatusCodes.OK).json({
       success: true,
       message: "Token refreshed",

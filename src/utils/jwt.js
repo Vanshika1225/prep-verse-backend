@@ -18,6 +18,7 @@ export const generateRefreshToken = (user, rememberMe = false) => {
     {
       userId: user._id,
       role: user.role,
+      rememberMe,
     },
     process.env.REFRESH_TOKEN_SECRET,
     {

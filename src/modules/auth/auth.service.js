@@ -11,13 +11,18 @@ import { UserProfile } from "../users/users.model.js";
 import User from "./auth.model.js";
 
 export const signupService = async (name, email, password) => {
-  const existingUser = await User.findOne({ email });
+  const normalizedEmail = email.trim().toLowerCase();
+  const existingUser = await User.findOne({ email: normalizedEmail });
   if (existingUser) {
     throw new Error(AUTH_MESSAGES.USER_EXISTS);
   }
 
   const hashPassword = await hashedPassword(password);
-  const user = await User.create({ name, email, password: hashPassword });
+  const user = await User.create({
+    name,
+    email: normalizedEmail,
+    password: hashPassword,
+  });
   await UserProfile.create({
     userId: user._id,
     name: user.name,
@@ -26,7 +31,7 @@ export const signupService = async (name, email, password) => {
 };
 
 export const loginService = async (email, password, rememberMe) => {
-  const user = await User.findOne({ email });
+  const user = await User.findOne({ email: email.trim().toLowerCase() });
 
   if (!user) {
     throw new Error(AUTH_MESSAGES.EMAIL_NOT_REGISTERED);
@@ -49,7 +54,7 @@ export const loginService = async (email, password, rememberMe) => {
 };
 
 export const forgetPasswordService = async (email) => {
-  const user = await User.findOne({ email });
+  const user = await User.findOne({ email: email.trim().toLowerCase() });
   if (!user) {
     throw new Error(AUTH_MESSAGES.EMAIL_NOT_REGISTERED);
   }
@@ -277,7 +282,8 @@ export const logoutService = async (userId) => {
 };
 
 export const googleLoginService = async (payload) => {
-  const { sub, email, name, picture, email_verified } = payload;
+  const { sub, name, picture, email_verified } = payload;
+  const email = payload.email.trim().toLowerCase();
 
   if (!email_verified) {
     throw new Error("Google account is not verified.");
@@ -329,7 +335,6 @@ export const refreshAccessTokenService = async (incomingRefreshToken) => {
   try {
     decoded = verifyRefreshToken(incomingRefreshToken);
   } catch {
-    console.log("REFRESH FAIL — JWT verify error:", e.message); // add this
     throw new Error("Refresh token expired or invalid");
   }
 
@@ -345,9 +350,13 @@ export const refreshAccessTokenService = async (incomingRefreshToken) => {
   }
 
   const accessToken = generateAccessToken(user);
-  const refreshToken = generateRefreshToken(user, true); // rotate
+  const rememberMe =
+    typeof decoded.rememberMe === "boolean"
+      ? decoded.rememberMe
+      : decoded.exp - decoded.iat > 24 * 60 * 60;
+  const refreshToken = generateRefreshToken(user, rememberMe);
   user.refreshToken = hashToken(refreshToken);
   await user.save();
 
-  return { accessToken, refreshToken };
+  return { accessToken, refreshToken, rememberMe };
 };

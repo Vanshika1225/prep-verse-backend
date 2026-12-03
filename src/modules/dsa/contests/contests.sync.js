@@ -1,10 +1,28 @@
-import { fetchCodeforcesContests } from "./providers/codeforces.provider.js";
+import {
+  fetchCodeforcesContests,
+  fetchCodeforcesUserContests,
+} from "./providers/codeforces.provider.js";
+import {
+  fetchCodeChefContests,
+  fetchCodeChefUserContests,
+} from "./providers/codechef.provider.js";
+import {
+  fetchLeetCodeContests,
+  fetchLeetCodeUserContests,
+} from "./providers/leetcode.provider.js";
+import { UserProfile } from "../../users/users.model.js";
+import { Contest, UserContest } from "./contests.model.js";
 
-import { fetchCodeChefContests } from "./providers/codechef.provider.js";
-
-import { fetchLeetCodeContests, fetchLeetCodeUserContests } from "./providers/leetcode.provider.js";
-
-import Contest from "./contests.model.js";
+const saveUserContest = (contest) =>
+  UserContest.findOneAndUpdate(
+    {
+      userId: contest.userId,
+      platform: contest.platform,
+      externalId: contest.externalId,
+    },
+    { $set: contest },
+    { upsert: true, new: true, setDefaultsOnInsert: true },
+  );
 
 export const syncLeetCodeUserContests = async (userId) => {
   const profile = await UserProfile.findOne({
@@ -102,6 +120,67 @@ export const syncLeetCodeUserContests = async (userId) => {
     platform: "LeetCode",
     handle,
     total: history.length,
+    synced,
+  };
+};
+
+export const syncCodeforcesUserContests = async (userId) => {
+  const profile = await UserProfile.findOne({ userId });
+
+  if (!profile) {
+    throw new Error("User profile not found");
+  }
+
+  const handle = profile.codeforcesHandle;
+
+  if (!handle) {
+    throw new Error("Codeforces handle not connected");
+  }
+
+  const contests = await fetchCodeforcesUserContests(handle);
+  let synced = 0;
+
+  for (const contest of contests) {
+    const externalId = String(contest.contestId);
+    const dbContest = await Contest.findOne({
+      platform: "Codeforces",
+      externalId,
+    });
+
+    if (!dbContest) {
+      continue;
+    }
+
+    const ratingBefore = Number.isFinite(contest.oldRating)
+      ? contest.oldRating
+      : null;
+    const ratingAfter = Number.isFinite(contest.newRating)
+      ? contest.newRating
+      : null;
+
+    await saveUserContest({
+      userId,
+      contestId: dbContest._id,
+      platform: "Codeforces",
+      externalId,
+      participated: true,
+      rank: Number.isFinite(contest.rank) ? contest.rank : null,
+      ratingBefore,
+      ratingAfter,
+      ratingChange:
+        ratingBefore !== null && ratingAfter !== null
+          ? ratingAfter - ratingBefore
+          : null,
+      attendedAt: new Date(contest.ratingUpdateTimeSeconds * 1000),
+    });
+
+    synced++;
+  }
+
+  return {
+    platform: "Codeforces",
+    handle,
+    total: contests.length,
     synced,
   };
 };
