@@ -63,26 +63,39 @@ function formatRoadmap(roadmap) {
   };
 }
 
-function startRoadmapIfNeeded(roadmap) {
-  if (roadmap.status !== "Not Started") return;
-
-  const now = new Date();
+function assignMissingMilestoneDueDates(roadmap, startedAt) {
+  const hoursPerWeek =
+    Number.isFinite(roadmap.hoursPerWeek) && roadmap.hoursPerWeek > 0
+      ? roadmap.hoursPerWeek
+      : 6;
   let cumulativeHours = 0;
-
-  roadmap.status = "In Progress";
-  roadmap.startedAt = now;
+  let updated = false;
 
   roadmap.milestones.forEach((milestone) => {
     cumulativeHours += milestone.estimatedHours || 1;
 
-    const dueDate = new Date(now);
+    if (milestone.dueDate) return;
+
+    const dueDate = new Date(startedAt);
     dueDate.setDate(
       dueDate.getDate() +
-        Math.ceil((cumulativeHours / roadmap.hoursPerWeek) * 7),
+        Math.ceil((cumulativeHours / hoursPerWeek) * 7),
     );
 
     milestone.dueDate = dueDate;
+    updated = true;
   });
+
+  return updated;
+}
+
+function startRoadmapIfNeeded(roadmap) {
+  if (roadmap.status !== "Not Started") return;
+
+  const now = new Date();
+  roadmap.status = "In Progress";
+  roadmap.startedAt = now;
+  assignMissingMilestoneDueDates(roadmap, now);
 }
 
 export const createRoadmap = async (req) => {
@@ -188,8 +201,30 @@ export const getOverallProgress = async (userId) => {
 };
 
 export const getRecommendedRoadmaps = async (userId) => {
-  const myRoadmaps = await Roadmap.find({ userId }).select("title").lean();
+  const myRoadmaps = await Roadmap.find({ userId })
+    .select(
+      "title status description category difficulty topics hoursPerWeek milestones updatedAt",
+    )
+    .sort({ updatedAt: -1 })
+    .lean();
   const myTitles = myRoadmaps.map((r) => r.title.toLowerCase());
+  const ownNotStartedRoadmaps = myRoadmaps
+    .filter((roadmap) => roadmap.status === "Not Started")
+    .slice(0, 3)
+    .map((roadmap) => ({
+      _id: roadmap._id,
+      title: roadmap.title,
+      description: roadmap.description,
+      category: roadmap.category,
+      difficulty: roadmap.difficulty,
+      topics: roadmap.topics,
+      hoursPerWeek: roadmap.hoursPerWeek,
+      milestones: roadmap.milestones.map((milestone) => ({
+        title: milestone.title,
+        description: milestone.description,
+        estimatedHours: milestone.estimatedHours,
+      })),
+    }));
 
   const recommended = await Roadmap.aggregate([
     { $match: { userId: { $ne: new mongoose.Types.ObjectId(userId) } } },
@@ -212,7 +247,7 @@ export const getRecommendedRoadmaps = async (userId) => {
     { $limit: 3 },
   ]);
 
-  return recommended.map((item) => ({
+  const communityRecommendations = recommended.map((item) => ({
     title: item.title,
     description: item.description,
     category: item.category,
@@ -220,26 +255,44 @@ export const getRecommendedRoadmaps = async (userId) => {
     topics: item.topics,
     hoursPerWeek: item.hoursPerWeek,
     usersCount: item.count,
-    milestones: item.milestones.map((m) => ({
-      title: m.title,
-      description: m.description,
-      estimatedHours: m.estimatedHours,
+    milestones: item.milestones.map((milestone) => ({
+      title: milestone.title,
+      description: milestone.description,
+      estimatedHours: milestone.estimatedHours,
     })),
   }));
+
+  return [...ownNotStartedRoadmaps, ...communityRecommendations].slice(0, 3);
 };
 
 export const getUpcomingMilestones = async (userId) => {
   const roadmaps = await Roadmap.find({
     userId,
     status: "In Progress",
-  }).lean();
+  });
 
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
 
   const milestones = [];
 
-  roadmaps.forEach((roadmap) => {
+  for (const roadmap of roadmaps) {
+    const startedAt = roadmap.startedAt || new Date();
+    let updated = false;
+
+    if (!roadmap.startedAt) {
+      roadmap.startedAt = startedAt;
+      updated = true;
+    }
+
+    if (assignMissingMilestoneDueDates(roadmap, startedAt)) {
+      updated = true;
+    }
+
+    if (updated) {
+      await roadmap.save();
+    }
+
     roadmap.milestones.forEach((milestone) => {
       if (milestone.status === "Completed" || !milestone.dueDate) {
         return;
@@ -258,7 +311,7 @@ export const getUpcomingMilestones = async (userId) => {
         estimatedHours: milestone.estimatedHours,
       });
     });
-  });
+  }
 
   return milestones
     .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate))

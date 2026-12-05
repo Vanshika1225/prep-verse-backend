@@ -4,6 +4,16 @@ import { httpStatusCodes } from "../../constants/statusCode.js";
 import logger from "../../utils/logger.js";
 import * as notesDocsService from "./notes&docs.service.js";
 
+const INLINE_PREVIEW_TYPES = new Set([
+  "application/pdf",
+  "image/avif",
+  "image/bmp",
+  "image/gif",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+]);
+
 const isHttpUrl = (url) => /^https?:\/\//i.test(url || "");
 
 const sendError = (res, err) => {
@@ -55,12 +65,18 @@ export const getFolders = async (req, res) => {
 
 export const createFolder = async (req, res) => {
   try {
-    const { name } = req.body;
+    const { name, parentFolderId } = req.body;
 
-    if (typeof name !== "string" || !name.trim()) {
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      (parentFolderId !== undefined &&
+        parentFolderId !== null &&
+        typeof parentFolderId !== "string")
+    ) {
       return res.status(httpStatusCodes.BAD_REQUEST).json({
         success: false,
-        message: "Valid folder name is required.",
+        message: "Valid folder name and parent folder are required.",
       });
     }
 
@@ -131,7 +147,7 @@ export const deleteFolder = async (req, res) => {
 
     return res.status(httpStatusCodes.OK).json({
       success: true,
-      message: "Folder deleted. Its items were moved to Trash.",
+      message: "Folder and its subfolders moved to Trash.",
       data: result,
     });
   } catch (err) {
@@ -360,14 +376,30 @@ export const downloadItem = async (req, res) => {
       });
     }
 
-    return res.sendFile(path.resolve(download.filePath), (err) => {
+    const handleSendError = (err) => {
       if (err && !res.headersSent) {
         res.status(httpStatusCodes.NOT_FOUND).json({
           success: false,
           message: "File not found on server.",
         });
       }
-    });
+    };
+
+    if (
+      req.query.preview === "true" &&
+      INLINE_PREVIEW_TYPES.has(download.mimeType)
+    ) {
+      res.setHeader("Content-Disposition", "inline");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.type(download.mimeType);
+      return res.sendFile(path.resolve(download.filePath), handleSendError);
+    }
+
+    return res.download(
+      download.filePath,
+      download.fileName,
+      handleSendError,
+    );
   } catch (err) {
     logger.error("Download Item Error:", err);
     return sendError(res, err);

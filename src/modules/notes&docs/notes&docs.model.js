@@ -16,6 +16,11 @@ const notesFolderSchema = new mongoose.Schema(
       trim: true,
       maxlength: 60,
     },
+    parentFolderId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "NotesFolder",
+      default: null,
+    },
     isFavorite: {
       type: Boolean,
       default: false,
@@ -25,10 +30,13 @@ const notesFolderSchema = new mongoose.Schema(
       default: null,
     },
   },
-  { timestamps: true },
+  { timestamps: true, autoIndex: false },
 );
 
-notesFolderSchema.index({ userId: 1, name: 1 }, { unique: true });
+notesFolderSchema.index(
+  { userId: 1, parentFolderId: 1, name: 1 },
+  { unique: true, partialFilterExpression: { deletedAt: null } },
+);
 
 const notesItemSchema = new mongoose.Schema(
   {
@@ -123,5 +131,47 @@ const notesResourceSchema = new mongoose.Schema(
 const NotesFolder = mongoose.model("NotesFolder", notesFolderSchema);
 const NotesItem = mongoose.model("NotesItem", notesItemSchema);
 const NotesResource = mongoose.model("NotesResource", notesResourceSchema);
+
+export const migrateNotesFolderIndexes = async () => {
+  let indexes = [];
+  try {
+    indexes = await NotesFolder.collection.indexes();
+  } catch (error) {
+    if (error.code !== 26 && error.codeName !== "NamespaceNotFound") {
+      throw error;
+    }
+  }
+
+  const folderIndex = indexes.find(
+    (index) => index.name === "userId_1_parentFolderId_1_name_1",
+  );
+  const partialFilter = folderIndex?.partialFilterExpression;
+  const hasActiveFolderIndex =
+    folderIndex?.unique === true &&
+    partialFilter?.deletedAt === null &&
+    Object.keys(partialFilter).length === 1;
+
+  const dropIndexIfPresent = async (name) => {
+    try {
+      await NotesFolder.collection.dropIndex(name);
+    } catch (error) {
+      if (error.code !== 27 && error.codeName !== "IndexNotFound") {
+        throw error;
+      }
+    }
+  };
+
+  if (indexes.some((index) => index.name === "userId_1_name_1")) {
+    await dropIndexIfPresent("userId_1_name_1");
+  }
+  if (folderIndex && !hasActiveFolderIndex) {
+    await dropIndexIfPresent("userId_1_parentFolderId_1_name_1");
+  }
+
+  await NotesFolder.collection.createIndex(
+    { userId: 1, parentFolderId: 1, name: 1 },
+    { unique: true, partialFilterExpression: { deletedAt: null } },
+  );
+};
 
 export { NotesFolder, NotesItem, NotesResource };
