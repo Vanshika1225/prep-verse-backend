@@ -331,9 +331,16 @@ export const getUpcomingInterviews = async (userId) => {
   now.setHours(0, 0, 0, 0);
 
   const interviews = await JobTracker.find({
-    ...userFilter,
-    status: "Interview",
-    interviewDate: { $gte: now },
+    $and: [
+      userFilter,
+      { status: "Interview" },
+      {
+        $or: [
+          { interviewDate: { $gte: now } },
+          { interviewDate: null },
+        ],
+      },
+    ],
   })
     .sort({ interviewDate: 1 })
     .limit(5)
@@ -347,9 +354,11 @@ export const getUpcomingInterviews = async (userId) => {
     round: item.interviewRound || "Round 1",
     interviewDate: item.interviewDate,
     interviewTime: item.interviewTime || "",
-    displayDate: item.interviewTime
-      ? `${formatDate(item.interviewDate)}, ${item.interviewTime}`
-      : formatDate(item.interviewDate),
+    displayDate: item.interviewDate
+      ? item.interviewTime
+        ? `${formatDate(item.interviewDate)}, ${item.interviewTime}`
+        : formatDate(item.interviewDate)
+      : "Date not scheduled",
   }));
 };
 
