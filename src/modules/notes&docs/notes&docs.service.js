@@ -2,7 +2,6 @@ import fs from "fs/promises";
 import path from "path";
 import mongoose from "mongoose";
 import { httpStatusCodes } from "../../constants/statusCode.js";
-import logger from "../../utils/logger.js";
 import { UPLOAD_DIR } from "../notes&docs/notes&docs.upload.js";
 import {
   ITEM_TYPES,
@@ -86,16 +85,9 @@ export const getOverview = async (userId) => {
   const uid = toId(userId);
   const live = { userId: uid, deletedAt: null };
 
-  const [
-    folders,
-    documents,
-    favoriteItems,
-    favoriteFolders,
-    usedBytes,
-  ] = await Promise.all([
+  const [folders, documents, favoriteFolders, usedBytes] = await Promise.all([
     NotesFolder.countDocuments({ userId: uid, deletedAt: null }),
     NotesItem.countDocuments(live),
-    NotesItem.countDocuments({ ...live, isFavorite: true }),
     NotesFolder.countDocuments({
       userId: uid,
       isFavorite: true,
@@ -116,7 +108,7 @@ export const getOverview = async (userId) => {
     stats: {
       folders,
       documents,
-      favorites: favoriteItems + favoriteFolders,
+      favorites: favoriteFolders,
     },
   };
 };
@@ -138,26 +130,28 @@ export const getFolders = async (userId, favorite) => {
 
   return folders.map((folder) => ({
     ...folder,
+    parentFolderId: folder.parentFolderId?.toString() ?? null,
     itemCount: countMap.get(String(folder._id)) || 0,
   }));
 };
 
 export const createFolder = async (req) => {
   const userId = req.user.userId;
-  const { name } = req.body;
+  const name = req.body.name.trim();
+  const parentFolderId = await resolveFolder(userId, req.body.parentFolderId);
 
   try {
-    const folder = await NotesFolder.create({ userId, name });
+    const folder = await NotesFolder.create({ userId, name, parentFolderId });
     return { ...folder.toObject(), itemCount: 0 };
   } catch (err) {
     if (err.code === 11000) {
-      const existing = await NotesFolder.findOne({ userId, name }).lean();
-      if (existing && !existing.deletedAt) return existing;
-      if (existing) {
-        throw badRequest(
-          "A folder with this name is in Trash. Restore one of its items first.",
-        );
-      }
+      const existing = await NotesFolder.findOne({
+        userId,
+        name,
+        parentFolderId,
+        deletedAt: null,
+      }).lean();
+      if (existing) return existing;
       throw badRequest("A folder with this name already exists.");
     }
     throw err;
@@ -186,18 +180,49 @@ export const updateFolder = async (userId, id, body) => {
 
 export const deleteFolder = async (userId, id) => {
   const deletedAt = new Date();
-  const folder = await NotesFolder.findOneAndUpdate(
-    { _id: toId(id), userId, deletedAt: null },
-    { deletedAt },
-  );
+  const folder = await NotesFolder.findOne({
+    _id: toId(id),
+    userId,
+    deletedAt: null,
+  }).select("_id");
   if (!folder) return null;
 
+  const folderIds = [folder._id];
+  const seenFolderIds = new Set([String(folder._id)]);
+  let frontier = [folder._id];
+
+  while (frontier.length > 0) {
+    const children = await NotesFolder.find({
+      userId,
+      parentFolderId: { $in: frontier },
+    })
+      .select("_id")
+      .lean();
+    frontier = children
+      .map((child) => child._id)
+      .filter((childId) => {
+        const key = String(childId);
+        if (seenFolderIds.has(key)) return false;
+        seenFolderIds.add(key);
+        folderIds.push(childId);
+        return true;
+      });
+  }
+
+  await NotesFolder.updateMany(
+    { userId, _id: { $in: folderIds } },
+    { deletedAt },
+  );
   const { modifiedCount } = await NotesItem.updateMany(
-    { userId, folderId: folder._id, deletedAt: null },
+    { userId, folderId: { $in: folderIds }, deletedAt: null },
     { deletedAt },
   );
 
-  return { id: folder._id, itemsMovedToTrash: modifiedCount };
+  return {
+    id: folder._id,
+    foldersMovedToTrash: folderIds.length,
+    itemsMovedToTrash: modifiedCount,
+  };
 };
 
 export const getItems = async (userId, filters) => {
@@ -349,15 +374,32 @@ export const restoreItem = async (userId, id) => {
   if (!item) return null;
 
   if (item.folderId) {
-    const folder = await NotesFolder.findOne({
-      _id: item.folderId,
+    const folderIds = [];
+    const seenFolderIds = new Set();
+    let parentFolderId = item.folderId;
+
+    while (parentFolderId) {
+      const folder = await NotesFolder.findOne({
+      _id: parentFolderId,
       userId,
-    });
-    if (!folder) {
+      })
+      .select("_id parentFolderId")
+      .lean();
+      if (!folder || seenFolderIds.has(String(folder._id))) {
       item.folderId = null;
-    } else if (folder.deletedAt) {
-      folder.deletedAt = null;
-      await folder.save();
+      break;
+      }
+
+      seenFolderIds.add(String(folder._id));
+      folderIds.push(folder._id);
+      parentFolderId = folder.parentFolderId;
+    }
+
+    if (folderIds.length > 0) {
+      await NotesFolder.updateMany(
+      { userId, _id: { $in: folderIds } },
+      { deletedAt: null },
+      );
     }
   }
 
@@ -391,6 +433,7 @@ export const getDownload = async (userId, id) => {
   return {
     filePath: path.join(UPLOAD_DIR, item.file.storedName),
     fileName: item.file.originalName,
+    mimeType: item.file.mimeType,
   };
 };
 

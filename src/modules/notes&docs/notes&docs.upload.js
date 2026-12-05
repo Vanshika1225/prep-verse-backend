@@ -7,17 +7,6 @@ export const UPLOAD_DIR = path.resolve("uploads/notes");
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB per file
-const ALLOWED_TYPES = new Set([
-  "application/pdf",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/vnd.ms-powerpoint",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  "text/plain",
-  "text/markdown",
-  "image/png",
-  "image/jpeg",
-]);
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -29,14 +18,6 @@ const upload = multer({
       ),
   }),
   limits: { fileSize: MAX_FILE_SIZE },
-  fileFilter: (req, file, cb) =>
-    ALLOWED_TYPES.has(file.mimetype)
-      ? cb(null, true)
-      : cb(
-          new Error(
-            "Unsupported file type. Allowed: PDF, Word, PowerPoint, TXT, MD, PNG, JPG.",
-          ),
-        ),
 });
 
 export const uploadFile = (req, res, next) =>
