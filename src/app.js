@@ -13,6 +13,7 @@ import jobRoutes from "./modules/jobOpenings/jobOpenings.route.js";
 import jobTrackerRoutes from "./modules/jobTracker/jobTracker.route.js";
 import dashboardRoutes from "./modules/dashboard/dashboard.route.js";
 import notesDocsRoutes from "./modules/notes&docs/notes&docs.route.js";
+import resumeBuilderRoutes from "./modules/resumeBuilder/resumeBuilder.route.js";
 import errorHandler from "./middleware/error.middleware.js";
 import morgan from "morgan";
 import logger from "./utils/logger.js";
@@ -79,5 +80,8 @@ app.use("/api/dashboard", dashboardRoutes);
 
 // Notes & Docs
 app.use("/api/notes-docs", notesDocsRoutes);
+
+// Resume Builder
+app.use("/api/resume-builder", resumeBuilderRoutes);
 
 export default app;
